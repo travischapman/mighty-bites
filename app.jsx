@@ -1,10 +1,11 @@
 // Mighty Bites — main app.
-// A kid tries healthy foods and tracks protein, carbs, fat, and fiber. Foods are
-// logged as *pending* until a parent confirms the amount with a PIN. Confirmed
-// protein powers up Buddy the mascot; hitting the daily protein goal makes Buddy
-// a muscular weightlifter. Carbs, fat, and fiber ride along on the same portion
-// (see nutrition.js) but they don't change Buddy or Tournament Mode.
-// First time a food is confirmed, a treasure is unlocked. All local, PWA.
+// A kid tries healthy foods and tracks calories, protein, carbs, fat, and fiber.
+// Foods are logged as *pending* until a parent confirms the amount with a PIN.
+// Confirmed protein powers up Buddy the mascot; hitting the daily protein goal
+// makes Buddy a muscular weightlifter. Calories and the other macros ride along
+// on the same portion (see nutrition.js) but they don't change Buddy or
+// Tournament Mode. First time a food is confirmed, a treasure is unlocked.
+// All local, PWA.
 
 const { useState, useEffect, useRef, useMemo, useCallback } = React;
 
@@ -214,8 +215,8 @@ function ServingSheet({ entry, onConfirm, onCancel }) {
   const food = getFood(entry.foodId);
   const [servings, setServings] = useState(entry.servings || 1);
   // Kids rarely eat a whole serving, so a grown-up can also type the protein
-  // grams. Carbs, fat, and fiber then scale by that same fraction of a serving
-  // (nutrition.js). A food with no protein keeps the stepper for those three.
+  // grams. Calories, carbs, fat, and fiber then follow that same fraction
+  // (nutrition.js). A food with no protein keeps the stepper for those.
   const [manualG, setManualG] = useState(null);
 
   const stepPortion = MightyNutrition.portionMacros(food, { servings });
@@ -233,6 +234,7 @@ function ServingSheet({ entry, onConfirm, onCancel }) {
   };
 
   const gram = (n) => (n == null ? "—" : `${MightyNutrition.formatGrams(n)}g`);
+  const cal = (n) => (n == null ? "—" : MightyNutrition.formatKcal(n));
 
   return (
     <div className="reveal-backdrop" onClick={onCancel}>
@@ -263,12 +265,13 @@ function ServingSheet({ entry, onConfirm, onCancel }) {
           {manualG !== null && manualValid && (
             <p className="serving-scale-note">
               {food.protein > 0
-                ? "Carbs, fat, and fiber shrink or grow with that protein."
-                : "This food has no protein, so the serving buttons still set the rest."}
+                ? "Calories, carbs, fat, and fiber shrink or grow with that protein."
+                : "This food has no protein, so the serving buttons still set calories and the rest."}
             </p>
           )}
         </div>
         <div className="serving-macros">
+          <span className="serving-cal">🔥 <b>{cal(portion && portion.kcal)} cal</b></span>
           <span>💪 <b>{gram(portion && portion.protein)}</b> protein</span>
           <span>🍎 <b>{gram(portion && portion.carbs)}</b> carbs</span>
           <span>🥑 <b>{gram(portion && portion.fat)}</b> fat</span>
@@ -288,8 +291,9 @@ function ServingSheet({ entry, onConfirm, onCancel }) {
 // ── Calorie split for one food (protein / carbs / fat) plus fiber grams ─────
 function EnergyMix({ protein, carbs, fat, fiber, compact }) {
   const pct = MightyNutrition.macroPercents({ protein, carbs, fat, fiber });
+  const kcalLabel = MightyNutrition.formatKcal(MightyNutrition.caloriesFromMacros({ protein, carbs, fat }));
   const label = pct.hasEnergy
-    ? `Calories: ${pct.protein}% protein, ${pct.carbs}% carbs, ${pct.fat}% fat. ${MightyNutrition.formatGrams(fiber)} grams fiber.`
+    ? `${kcalLabel} calories: ${pct.protein}% protein, ${pct.carbs}% carbs, ${pct.fat}% fat. ${MightyNutrition.formatGrams(fiber)} grams fiber.`
     : `No calories to split. ${MightyNutrition.formatGrams(fiber)} grams fiber.`;
   return (
     <span className={`energy-mix${compact ? " compact" : ""}`} role="img" aria-label={label}>
@@ -314,13 +318,20 @@ function EnergyMix({ protein, carbs, fat, fiber, compact }) {
 }
 
 const FUEL_ROWS = [
-  { key: "protein", emoji: "💪", name: "Protein", hint: "muscles", color: "#FF6F3C" },
-  { key: "carbs", emoji: "🍎", name: "Carbs", hint: "play energy", color: "#2FA45C" },
-  { key: "fat", emoji: "🥑", name: "Fat", hint: "brain fuel", color: "#7A4FE0" },
-  { key: "fiber", emoji: "🌱", name: "Fiber", hint: "tummy helper", color: "#1C9BB5" },
+  { key: "kcal", emoji: "🔥", name: "Calories", hint: "body energy", color: "#F0A202", unit: "cal" },
+  { key: "protein", emoji: "💪", name: "Protein", hint: "muscles", color: "#FF6F3C", unit: "g" },
+  { key: "carbs", emoji: "🍎", name: "Carbs", hint: "play energy", color: "#2FA45C", unit: "g" },
+  { key: "fat", emoji: "🥑", name: "Fat", hint: "brain fuel", color: "#7A4FE0", unit: "g" },
+  { key: "fiber", emoji: "🌱", name: "Fiber", hint: "tummy helper", color: "#1C9BB5", unit: "g" },
 ];
 
-// ── Today's four macros. Protein stays the big goal; these are the whole picture.
+function fuelAmount(row, value) {
+  const n = row.unit === "cal" ? MightyNutrition.formatKcal(value) : MightyNutrition.formatGrams(value);
+  if (n === "—") return n;
+  return row.unit === "cal" ? `${n} cal` : `${n}g`;
+}
+
+// ── Today's calories and macros. Protein stays the goal that powers Buddy.
 function MacroBoard({ title, totals, unknown, goals }) {
   const anyUnknown = FUEL_ROWS.some((r) => unknown[r.key]);
   return (
@@ -330,16 +341,17 @@ function MacroBoard({ title, totals, unknown, goals }) {
         const missing = !!unknown[r.key];
         const value = totals[r.key] || 0;
         const goal = goals[r.key] > 0 ? goals[r.key] : 0;
-        // A partial sum still shows. "—" only when we know nothing for that macro.
+        // A partial sum still shows. "—" only when we know nothing for that row.
         const showUnknown = missing && !(value > 0);
         const pct = !showUnknown && goal > 0 ? Math.max(0, Math.min(1, value / goal)) : 0;
+        const rowClass = r.key === "protein" ? " is-protein" : r.key === "kcal" ? " is-kcal" : "";
         return (
-          <div key={r.key} className={`macro-row${r.key === "protein" ? " is-protein" : ""}`}>
+          <div key={r.key} className={`macro-row${rowClass}`}>
             <div className="macro-row-top">
               <span className="macro-name">{r.emoji} {r.name}</span>
               <span className="macro-amt">
-                {showUnknown ? "—" : `${MightyNutrition.formatGrams(value)}g`}
-                <em> / {goal}g</em>
+                {showUnknown ? "—" : fuelAmount(r, value)}
+                <em> / {fuelAmount(r, goal)}</em>
               </span>
             </div>
             <div className="macro-track" aria-hidden="true">
@@ -349,7 +361,7 @@ function MacroBoard({ title, totals, unknown, goals }) {
           </div>
         );
       })}
-      <p className="macro-foot">Protein powers Buddy. The other bars are extra fuel.</p>
+      <p className="macro-foot">Protein powers Buddy. Calories and the other bars are extra fuel.</p>
       {anyUnknown && <p className="macro-unknown">Some older bites didn't remember every number.</p>}
     </div>
   );
@@ -359,16 +371,20 @@ function MacroBoard({ title, totals, unknown, goals }) {
 function FoodCard({ food, tried, onAdd }) {
   const catColor = { protein: "#E8571E", carb: "#2FA45C", fat: "#7A4FE0" };
   const pct = MightyNutrition.macroPercents(food);
+  const kcal = MightyNutrition.isNonNeg(food.kcal) ? food.kcal : MightyNutrition.caloriesFromMacros(food);
   return (
     <button className={`food-card${tried ? " tried" : ""}`} onClick={() => onAdd(food)}
       data-food-id={food.id}
-      title={`${food.name}: ${pct.protein}% protein, ${pct.carbs}% carbs, ${pct.fat}% fat, ${food.fiber}g fiber per ${food.serving}`}>
+      title={`${food.name}: ${MightyNutrition.formatKcal(kcal)} calories, ${pct.protein}% protein, ${pct.carbs}% carbs, ${pct.fat}% fat, ${food.fiber}g fiber per ${food.serving}`}>
       {tried && <span className="food-check">✓</span>}
       {!tried && <span className="food-new">NEW</span>}
       <span className="food-emoji">{food.emoji}</span>
       <span className="food-name">{food.name}</span>
+      <span className="food-facts">
+        <span className="food-cal">{MightyNutrition.formatKcal(kcal)} cal</span>
+        <span className="food-protein">{MightyNutrition.formatGrams(food.protein)}g protein</span>
+      </span>
       <EnergyMix compact protein={food.protein} carbs={food.carbs} fat={food.fat} fiber={food.fiber} />
-      <span className="food-protein">{MightyNutrition.formatGrams(food.protein)}g protein</span>
       <span className="food-serving">per {food.serving}</span>
       <span className="food-tags">
         {food.categories.map((c) => <i key={c} style={{ background: catColor[c] }} title={c} />)}
@@ -405,6 +421,7 @@ const THEMES = {
 const TWEAK_DEFAULTS = {
   kidName: "", parentPin: "", theme: "power",
   dailyGoal: MightyNutrition.DEFAULT_GOALS.protein,
+  calorieGoal: MightyNutrition.DEFAULT_GOALS.kcal,
   carbGoal: MightyNutrition.DEFAULT_GOALS.carbs,
   fatGoal: MightyNutrition.DEFAULT_GOALS.fat,
   fiberGoal: MightyNutrition.DEFAULT_GOALS.fiber,
@@ -437,8 +454,8 @@ function App() {
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     const s = loadState();
-    // Old saves only stored protein. Fill carbs/fat/fiber from the catalog when
-    // we can; leave the rest unknown so a missing food never crashes the log.
+    // Old saves only stored protein. Fill carbs/fat/fiber and calories from the
+    // catalog when we can; leave the rest unknown so a missing food never crashes.
     const migrated = s ? MightyNutrition.migrateState(s, findFood) : null;
     if (migrated?.days) setDays(migrated.days);
     if (migrated?.triedFoods) setTriedFoods(migrated.triedFoods);
@@ -468,7 +485,9 @@ function App() {
   const todayFuel = MightyNutrition.confirmedTotals(todayLog);
   const todayProtein = todayFuel.totals.protein;
   const tournamentUnlocked = t.dailyGoal > 0 && todayProtein >= t.dailyGoal;
-  const fuelGoals = { protein: t.dailyGoal, carbs: t.carbGoal, fat: t.fatGoal, fiber: t.fiberGoal };
+  const fuelGoals = {
+    protein: t.dailyGoal, kcal: t.calorieGoal, carbs: t.carbGoal, fat: t.fatGoal, fiber: t.fiberGoal,
+  };
   // Once-per-calendar-day gate (in addition to protein unlock).
   const tournamentPlayedToday = tournament.lastPlayedDay === today;
   const remainingToGoal = Math.max(0, Math.ceil(t.dailyGoal - todayProtein));
@@ -494,7 +513,7 @@ function App() {
     const one = MightyNutrition.portionMacros(food, { servings: 1 });
     const entry = {
       id: uid(), foodId: food.id, servings: 1, confirmed: false, ts: Date.now(),
-      protein: one.protein, carbs: one.carbs, fat: one.fat, fiber: one.fiber,
+      protein: one.protein, carbs: one.carbs, fat: one.fat, fiber: one.fiber, kcal: one.kcal,
     };
     setDays((cur) => {
       const old = cur[today] || { log: [], goalCelebrated: false };
@@ -533,7 +552,7 @@ function App() {
       return { ...cur, [today]: { ...old, log: old.log.map((e) => e.id === entryId ? {
         ...e, confirmed: true,
         servings: portion.servings, protein: portion.protein,
-        carbs: portion.carbs, fat: portion.fat, fiber: portion.fiber,
+        carbs: portion.carbs, fat: portion.fat, fiber: portion.fiber, kcal: portion.kcal,
       } : e) } };
     });
     if (isNew) {
@@ -685,11 +704,14 @@ function App() {
                 <ul className="log-list">
                   {[...log].reverse().map((e) => {
                     const food = getFood(e.foodId);
-                    const chip = (key, emoji, label) => {
+                    const chip = (key, emoji, label, unit) => {
                       const known = MightyNutrition.isNonNeg(e[key]);
+                      const amount = !known ? "—" : unit === "cal"
+                        ? `${MightyNutrition.formatKcal(e[key])} cal`
+                        : `${MightyNutrition.formatGrams(e[key])}g`;
                       return (
                         <i className={`log-chip chip-${key}`} title={label}>
-                          {emoji} {known ? `${MightyNutrition.formatGrams(e[key])}g` : "—"}
+                          {emoji} {amount}
                         </i>
                       );
                     };
@@ -700,10 +722,11 @@ function App() {
                           {e.confirmed && <em className="log-serv"> · {e.servings} serving{e.servings === 1 ? "" : "s"}</em>}
                           {e.confirmed && (
                             <span className="log-macros">
-                              {chip("protein", "💪", "Protein")}
-                              {chip("carbs", "🍎", "Carbs")}
-                              {chip("fat", "🥑", "Fat")}
-                              {chip("fiber", "🌱", "Fiber")}
+                              {chip("kcal", "🔥", "Calories", "cal")}
+                              {chip("protein", "💪", "Protein", "g")}
+                              {chip("carbs", "🍎", "Carbs", "g")}
+                              {chip("fat", "🥑", "Fat", "g")}
+                              {chip("fiber", "🌱", "Fiber", "g")}
                             </span>
                           )}
                         </span>
@@ -735,7 +758,7 @@ function App() {
             <div className="explore-progress">{triedCount} / {FOODS.length} foods discovered</div>
           </div>
           <p className="energy-legend">
-            The color bar is how a food's <b>calories</b> split up —
+            Each food shows its <b>calories</b>. The color bar is how those calories split up —
             <i className="leg-dot seg-protein" /> protein,
             <i className="leg-dot seg-carbs" /> carbs,
             <i className="leg-dot seg-fat" /> fat.
@@ -822,17 +845,20 @@ function App() {
           <>
             <TweakSlider label="Daily protein goal" value={t.dailyGoal} min={10} max={100} step={5} unit=" g"
               onChange={(v) => setTweak("dailyGoal", v)} />
+            <TweakSlider label="Daily calorie goal" value={t.calorieGoal} min={800} max={2400} step={50} unit=" cal"
+              onChange={(v) => setTweak("calorieGoal", v)} />
             <TweakSlider label="Daily carbs goal" value={t.carbGoal} min={40} max={250} step={10} unit=" g"
               onChange={(v) => setTweak("carbGoal", v)} />
             <TweakSlider label="Daily fat goal" value={t.fatGoal} min={15} max={90} step={5} unit=" g"
               onChange={(v) => setTweak("fatGoal", v)} />
             <TweakSlider label="Daily fiber goal" value={t.fiberGoal} min={5} max={30} step={1} unit=" g"
               onChange={(v) => setTweak("fiberGoal", v)} />
-            <p className="goal-hint">Only the protein goal powers Buddy and the tournament. The others are gentle targets.</p>
+            <p className="goal-hint">Only the protein goal powers Buddy and the tournament. Calories and the others are gentle targets.</p>
           </>
         ) : (
           <div className="twk-row">
             <div className="twk-lbl"><span>Protein goal</span><span className="twk-val">{t.dailyGoal} g</span></div>
+            <div className="twk-lbl"><span>Calorie goal</span><span className="twk-val">{t.calorieGoal} cal</span></div>
             <div className="twk-lbl"><span>Carbs goal</span><span className="twk-val">{t.carbGoal} g</span></div>
             <div className="twk-lbl"><span>Fat goal</span><span className="twk-val">{t.fatGoal} g</span></div>
             <div className="twk-lbl"><span>Fiber goal</span><span className="twk-val">{t.fiberGoal} g</span></div>
