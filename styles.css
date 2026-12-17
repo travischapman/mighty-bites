@@ -206,6 +206,8 @@ body {
 .macro-amt { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 14px; color: var(--ink); }
 .macro-amt em { font-style: normal; font-weight: 600; color: var(--ink-soft); font-size: 12px; }
 .macro-row.is-protein .macro-name { color: #E85D1C; }
+.macro-row.is-kcal .macro-name { color: #8A5200; }
+.macro-row.is-kcal .macro-track { height: 12px; }
 .macro-track { height: 10px; border-radius: 999px; background: rgba(0,0,0,.08); overflow: hidden; margin-top: 3px; }
 .macro-fill { height: 100%; border-radius: 999px; transition: width .45s cubic-bezier(.34,1.2,.5,1); }
 .macro-hint { font-size: 11px; color: var(--ink-soft); font-weight: 700; margin-top: 1px; }
@@ -244,6 +246,7 @@ body {
   font-size: 14px; font-weight: 800; color: var(--ink);
 }
 .serving-macros b { font-family: "Fredoka", sans-serif; font-weight: 600; }
+.serving-cal { grid-column: 1 / -1; font-size: 16px; color: #8A5200; }
 .serving-scale-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-soft); font-weight: 700; line-height: 1.35; }
 .serving-card .energy-mix { text-align: left; margin-bottom: 4px; }
 
@@ -276,6 +279,7 @@ body {
 .log-g.muted { color: var(--ink-soft); font-size: 12px; font-family: "Nunito", sans-serif; font-weight: 700; }
 .log-macros { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .log-chip { font-style: normal; font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.75); }
+.chip-kcal { color: #8A5200; }
 .chip-protein { color: #E85D1C; }
 .chip-carbs { color: #1E9E56; }
 .chip-fat { color: #6C3FD0; }
@@ -304,7 +308,9 @@ body {
 .food-card.tried { outline: 2px solid rgba(47,164,92,.4); }
 .food-emoji { font-size: 42px; line-height: 1.1; }
 .food-name { font-weight: 800; font-size: 14px; text-align: center; line-height: 1.1; margin-top: 4px; }
-.food-protein { font-family: "Fredoka", sans-serif; font-weight: 600; color: var(--chip); font-size: 13px; margin-top: 4px; }
+.food-facts { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.food-cal { font-family: "Fredoka", sans-serif; font-weight: 600; color: #8A5200; font-size: 13px; }
+.food-protein { font-family: "Fredoka", sans-serif; font-weight: 600; color: var(--chip); font-size: 13px; margin-top: 0; }
 .food-serving { font-size: 11px; color: var(--ink-soft); }
 .food-check { position: absolute; top: 8px; right: 8px; background: #2FA45C; color: #fff; width: 22px; height: 22px; border-radius: 50%; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .food-new { position: absolute; top: 8px; left: 8px; background: var(--accent); color: #fff; font-size: 9px; font-weight: 800; padding: 3px 6px; border-radius: 999px; letter-spacing: .05em; }

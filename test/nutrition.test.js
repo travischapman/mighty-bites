@@ -13,6 +13,7 @@ const nutrition = require("../nutrition.js");
 const {
   round1, portionMacros, scaleMacros, macroPercents, confirmedTotals,
   migrateEntry, migrateState, catalogProblems, formatGrams,
+  caloriesFromMacros, entryCalories, DEFAULT_GOALS, formatKcal,
 } = nutrition;
 
 function loadFoods() {
@@ -60,10 +61,11 @@ test("catalog has every food's macros in a sane range and keeps protein", () => 
   assert.deepEqual(problems, [], problems.join("\n"));
   for (const food of FOODS) {
     assert.equal(food.protein, ORIGINAL_PROTEIN[food.id], `${food.id} protein changed`);
-    for (const key of ["protein", "carbs", "fat", "fiber"]) {
+    for (const key of ["protein", "carbs", "fat", "fiber", "kcal"]) {
       assert.equal(typeof food[key], "number", food.id);
       assert.ok(food[key] >= 0, food.id);
     }
+    assert.equal(food.kcal, caloriesFromMacros(food), `${food.id} kcal drifted from macros`);
     assert.ok(Array.isArray(food.categories) && food.categories.length > 0, food.id);
     for (const cat of food.categories) assert.ok(["protein", "carb", "fat"].includes(cat), food.id);
     assert.equal(findFood(food.id), food);
@@ -75,13 +77,13 @@ test("catalog has every food's macros in a sane range and keeps protein", () => 
 test("quarter servings and typed protein grams scale every macro together", () => {
   const chicken = byId.chicken_breast;
   assert.deepEqual(portionMacros(chicken, { servings: 0.25 }), {
-    servings: 0.25, protein: 6.5, carbs: 0, fat: 0.8, fiber: 0,
+    servings: 0.25, protein: 6.5, carbs: 0, fat: 0.8, fiber: 0, kcal: 33.2,
   });
   assert.deepEqual(portionMacros(chicken, { servings: 1.5 }), {
-    servings: 1.5, protein: 39, carbs: 0, fat: 4.5, fiber: 0,
+    servings: 1.5, protein: 39, carbs: 0, fat: 4.5, fiber: 0, kcal: 196.5,
   });
   assert.deepEqual(portionMacros(chicken, { servings: 0 }), {
-    servings: 0, protein: 0, carbs: 0, fat: 0, fiber: 0,
+    servings: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, kcal: 0,
   });
 
   // Half a banana: protein 0.5, carbs 13.5, fiber 1.5.
@@ -90,7 +92,7 @@ test("quarter servings and typed protein grams scale every macro together", () =
 
   // Typed 13g protein is half a chicken serving → half the fat too.
   assert.deepEqual(portionMacros(chicken, { servings: 1, typedProtein: 13 }), {
-    servings: 0.5, protein: 13, carbs: 0, fat: 1.5, fiber: 0,
+    servings: 0.5, protein: 13, carbs: 0, fat: 1.5, fiber: 0, kcal: 65.5,
   });
 
   // Typed 10g is not a tidy fraction. Fat follows 10/26, servings label is 1 decimal.
@@ -110,16 +112,16 @@ test("quarter servings and typed protein grams scale every macro together", () =
 
   // Typing 0g clears the other macros when the food has protein.
   assert.deepEqual(portionMacros(chicken, { servings: 1, typedProtein: 0 }), {
-    servings: 0, protein: 0, carbs: 0, fat: 0, fiber: 0,
+    servings: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, kcal: 0,
   });
 
   // Olive oil has no protein, so a typed protein can't pick the portion.
   // Two stepper servings still mean 28g fat; the typed 4g protein is stored as-is.
   assert.deepEqual(portionMacros(byId.olive_oil, { servings: 2, typedProtein: 4 }), {
-    servings: 2, protein: 4, carbs: 0, fat: 28, fiber: 0,
+    servings: 2, protein: 4, carbs: 0, fat: 28, fiber: 0, kcal: 268,
   });
   assert.deepEqual(portionMacros(byId.olive_oil, { servings: 0.5 }), {
-    servings: 0.5, protein: 0, carbs: 0, fat: 7, fiber: 0,
+    servings: 0.5, protein: 0, carbs: 0, fat: 7, fiber: 0, kcal: 63,
   });
 
   // Typed grams above the sheet's 200g cap clamp, and junk servings don't throw.
@@ -127,7 +129,7 @@ test("quarter servings and typed protein grams scale every macro together", () =
   assert.equal(capped.protein, 200);
   assert.ok(capped.fat > 0);
   assert.deepEqual(portionMacros(null, { servings: "nope" }), {
-    servings: 0, protein: 0, carbs: 0, fat: 0, fiber: 0,
+    servings: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, kcal: 0,
   });
 });
 
@@ -138,8 +140,8 @@ test("confirmed foods add every macro; pending foods do not", () => {
     { confirmed: false, protein: 100, carbs: 100, fat: 100, fiber: 100 },
   ];
   assert.deepEqual(confirmedTotals(log), {
-    totals: { protein: 7.5, carbs: 27, fat: 0.8, fiber: 3 },
-    unknown: { protein: false, carbs: false, fat: false, fiber: false },
+    totals: { protein: 7.5, carbs: 27, fat: 0.8, fiber: 3, kcal: 145.2 },
+    unknown: { protein: false, carbs: false, fat: false, fiber: false, kcal: false },
   });
 
   const mixed = confirmedTotals([
@@ -147,12 +149,13 @@ test("confirmed foods add every macro; pending foods do not", () => {
     { confirmed: true, protein: 5, carbs: 2, fat: 1, fiber: 1 },
     null,
   ]);
-  assert.deepEqual(mixed.totals, { protein: 15, carbs: 2, fat: 1, fiber: 1 });
+  assert.deepEqual(mixed.totals, { protein: 15, carbs: 2, fat: 1, fiber: 1, kcal: 37 });
   assert.equal(mixed.unknown.protein, false);
   assert.equal(mixed.unknown.carbs, true);
   assert.equal(mixed.unknown.fat, true);
   assert.equal(mixed.unknown.fiber, true);
-  assert.deepEqual(confirmedTotals(null).totals, { protein: 0, carbs: 0, fat: 0, fiber: 0 });
+  assert.equal(mixed.unknown.kcal, true);
+  assert.deepEqual(confirmedTotals(null).totals, { protein: 0, carbs: 0, fat: 0, fiber: 0, kcal: 0 });
 });
 
 test("calorie percents are integers, sum to 100, and ignore fiber", () => {
@@ -256,9 +259,18 @@ test("old mighty.v1 logs backfill from the catalog and never crash", () => {
     { protein: 4, fat: 14, carbs: 0, fiber: 0 },
   );
   assert.equal(log[6], null);
+  // Calories follow the grams that were kept or filled in. Mystery stew can't.
+  assert.equal(log[0].kcal, 142);
+  assert.equal(log[1].kcal, 112);
+  assert.equal(log[2].kcal, 65.5);
+  assert.equal(log[3].kcal, null);
+  assert.equal(log[4].kcal, 155);
+  assert.equal(log[5].kcal, 142);
 
   const totals = confirmedTotals(log);
   assert.equal(totals.unknown.carbs, true);
+  assert.equal(totals.unknown.kcal, true);
+  assert.equal(totals.totals.kcal, 504.5);
   assert.ok(totals.totals.protein > 0);
 
   assert.deepEqual(migrateState(migrateState(saved, findFood), findFood), migrated);
@@ -269,4 +281,135 @@ test("old mighty.v1 logs backfill from the catalog and never crash", () => {
   assert.equal(formatGrams(null), "—");
   assert.equal(formatGrams(1.5), "1.5");
   assert.equal(formatGrams(2), "2");
+});
+
+test("calories follow the rounded grams, not a raw serving times food kcal", () => {
+  assert.equal(DEFAULT_GOALS.kcal, 1500);
+  assert.equal(DEFAULT_GOALS.protein, 40);
+  assert.equal(formatKcal(1500), "1500");
+  assert.equal(formatKcal(33.2), "33.2");
+  assert.equal(formatKcal(null), "—");
+
+  const chicken = byId.chicken_breast;
+  assert.equal(chicken.kcal, 131);
+  // Fat rounds 0.75g up to 0.8g, so a quarter serving is 33.2 kcal, not 32.8.
+  const quarter = portionMacros(chicken, { servings: 0.25 });
+  assert.equal(quarter.kcal, caloriesFromMacros(quarter));
+  assert.notEqual(quarter.kcal, round1(chicken.kcal * 0.25));
+
+  // 10g typed protein is 10/26 of a serving. Fat rounds to 1.2g → 50.8 kcal.
+  const ten = portionMacros(chicken, { servings: 2, typedProtein: 10 });
+  assert.equal(ten.fat, round1(3 * (10 / 26)));
+  assert.equal(ten.kcal, 50.8);
+  assert.equal(ten.kcal, caloriesFromMacros(ten));
+
+  const apple = portionMacros(byId.apple, { servings: 1, typedProtein: 0.2 });
+  assert.equal(apple.kcal, 40.8);
+
+  // Custom foods are just gram bags. They scale the same way, catalog or not.
+  const stew = { id: "homemade_stew", name: "Homemade stew", protein: 10, carbs: 15, fat: 5, fiber: 2 };
+  assert.deepEqual(portionMacros(stew, { servings: 1 }), {
+    servings: 1, protein: 10, carbs: 15, fat: 5, fiber: 2, kcal: 145,
+  });
+  assert.deepEqual(portionMacros(stew, { servings: 0.5 }), {
+    servings: 0.5, protein: 5, carbs: 7.5, fat: 2.5, fiber: 1, kcal: 72.5,
+  });
+  assert.deepEqual(portionMacros(stew, { servings: 1, typedProtein: 5 }), {
+    servings: 0.5, protein: 5, carbs: 7.5, fat: 2.5, fiber: 1, kcal: 72.5,
+  });
+
+  // No protein on a custom food: typed grams are stored, stepper still scales the rest.
+  const drizzle = { id: "special_oil", protein: 0, carbs: 2, fat: 8, fiber: 1 };
+  assert.deepEqual(portionMacros(drizzle, { servings: 2, typedProtein: 3 }), {
+    servings: 2, protein: 3, carbs: 4, fat: 16, fiber: 2, kcal: 172,
+  });
+
+  // A catalog kcal on the food object is not copied through; grams win.
+  const labeled = { ...stew, kcal: 999, cal: 1 };
+  assert.equal(portionMacros(labeled, { servings: 1 }).kcal, 145);
+
+  for (const food of FOODS) {
+    const one = portionMacros(food, { servings: 1 });
+    assert.equal(one.kcal, food.kcal, food.id);
+    assert.equal(one.kcal, macroPercents(food).totalKcal, food.id);
+    const half = portionMacros(food, { servings: 0.5 });
+    assert.equal(half.kcal, caloriesFromMacros(half), food.id);
+  }
+});
+
+test("daily calories sum stored or derived values and skip pending bites", () => {
+  const log = [
+    { confirmed: true, protein: 10, carbs: 0, fat: 2, fiber: 0, kcal: 58 },
+    // No stored calorie: 8*4 + 20*4 + 1*9 = 32 + 80 + 9 = 121.
+    { confirmed: true, protein: 8, carbs: 20, fat: 1, fiber: 6 },
+    // Legacy `cal` is honored and not recomputed (macros would be 40 kcal).
+    { confirmed: true, protein: 10, carbs: 0, fat: 0, fiber: 0, cal: 90 },
+    { confirmed: false, protein: 26, carbs: 0, fat: 3, fiber: 0, kcal: 131 },
+    { confirmed: true, protein: 4, carbs: null, fat: null, fiber: null },
+  ];
+  const day = confirmedTotals(log);
+  assert.equal(day.totals.kcal, round1(58 + 121 + 90));
+  assert.equal(day.unknown.kcal, true);
+  assert.equal(day.totals.protein, 32);
+  assert.equal(entryCalories(log[1]), 121);
+  assert.equal(entryCalories(log[2]), 90);
+  assert.equal(entryCalories(log[4]), null);
+  assert.equal(entryCalories({ protein: 1, carbs: 1, fat: 1, fiber: 0, kcal: 0 }), 0);
+});
+
+test("older logs backfill kcal and keep an explicit calorie", () => {
+  const custom = {
+    id: "stew1", foodId: "homemade_stew", servings: 1, confirmed: true,
+    protein: 10, carbs: 15, fat: 5, fiber: 2,
+  };
+  const filled = migrateEntry(custom, null);
+  assert.equal(filled.kcal, 145);
+  assert.equal(filled.protein, 10);
+  assert.equal(migrateEntry(filled, null).kcal, 145);
+
+  // Fiber was never stored, but the energy grams are enough to name calories.
+  const noFiber = { protein: 10, carbs: 15, fat: 5, confirmed: true, foodId: "homemade_stew" };
+  const derived = migrateEntry(noFiber, null);
+  assert.equal(derived.fiber, null);
+  assert.equal(derived.kcal, 145);
+
+  // An explicit calorie (either name) is not overwritten by the macro formula.
+  const keptKcal = migrateEntry({ ...custom, kcal: 180 }, null);
+  assert.equal(keptKcal.kcal, 180);
+  const keptCal = migrateEntry({ ...custom, cal: 180 }, null);
+  assert.equal(keptCal.kcal, 180);
+  assert.equal(keptCal.cal, 180);
+
+  // Protein-only mystery still can't invent carbs, fat, or calories.
+  const mystery = migrateEntry({ foodId: "mystery_stew", servings: 1, protein: 10, confirmed: true }, null);
+  assert.equal(mystery.kcal, null);
+  assert.equal(mystery.carbs, null);
+
+  const state = {
+    days: {
+      "2026-02-01": {
+        log: [
+          custom,
+          { id: "old", foodId: "banana", servings: 0.5, protein: 0.5, confirmed: true },
+          { id: "pin", foodId: "chicken_breast", servings: 1, protein: 13, confirmed: true, cal: 70 },
+        ],
+      },
+    },
+    triedFoods: {},
+  };
+  const migrated = migrateState(state, findFood);
+  const log = migrated.days["2026-02-01"].log;
+  assert.equal(log[0].kcal, 145);
+  // Half a banana: 0.5g protein, 13.5g carbs, 0g fat → 56 kcal.
+  assert.equal(log[1].kcal, 56);
+  assert.equal(log[1].carbs, 13.5);
+  // Typed 13g chicken would be 65.5 kcal, but the saved `cal` wins.
+  assert.equal(log[2].protein, 13);
+  assert.equal(log[2].fat, 1.5);
+  assert.equal(log[2].kcal, 70);
+  assert.deepEqual(migrateState(migrated, findFood), migrated);
+
+  const day = confirmedTotals(log);
+  assert.equal(day.unknown.kcal, false);
+  assert.equal(day.totals.kcal, round1(145 + 56 + 70));
 });

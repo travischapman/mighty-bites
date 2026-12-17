@@ -1,14 +1,17 @@
 // foods.jsx — the healthy-food database.
-// Each food: { id, name, emoji, categories, protein, carbs, fat, fiber, serving }
+// Each food: { id, name, emoji, categories, protein, carbs, fat, fiber, kcal, serving }
 //   categories: any of "protein" | "carb" | "fat" (a food can be in several,
 //               e.g. an egg is both protein AND healthy fat).
 //   protein/carbs/fat/fiber: grams in one `serving`.
+//   kcal:       calories in that same serving (protein*4 + carbs*4 + fat*9).
 //   serving:    human-readable portion those grams refer to.
 //
 // Protein values are the original kid-rounded numbers (kept as-is).
 // Carbs, fat, and fiber are USDA-style typical values for that same serving,
 // rounded to 1 decimal. "Carbs" is total carbohydrate, so fiber is part of it
-// (fiber never exceeds carbs). Calorie splits live in nutrition.js.
+// (fiber never exceeds carbs). kcal is stamped from those grams so a card can
+// show calories without a second copy of the math. nutrition.js is the source
+// of truth for scaling, typed grams, custom foods, and old-log backfill.
 
 const FOOD_CATEGORIES = [
   { key: "protein", label: "Proteins",        emoji: "💪", blurb: "Builds strong muscles" },
@@ -103,6 +106,17 @@ const FOODS = [
   { id: "pesto",          name: "Pesto",          emoji: "🌿", categories: ["fat"], protein: 2, carbs: 2, fat: 14, fiber: 0.5, serving: "2 tbsp" },
 ];
 
+// One-serving calories. Prefer nutrition.js when the page loaded it first;
+// the same 4/4/9 rounding is inlined so this file still runs on its own in tests.
+function servingKcal(food) {
+  if (typeof MightyNutrition !== "undefined" && MightyNutrition.caloriesFromMacros) {
+    return MightyNutrition.caloriesFromMacros(food);
+  }
+  const n = Number(food.protein) * 4 + Number(food.carbs) * 4 + Number(food.fat) * 9;
+  return Math.round(n * 10) / 10;
+}
+for (const food of FOODS) food.kcal = servingKcal(food);
+
 const _FOOD_BY_ID = Object.fromEntries(FOODS.map((f) => [f.id, f]));
 
 function unknownFood(id) {
@@ -115,6 +129,7 @@ function unknownFood(id) {
     carbs: 0,
     fat: 0,
     fiber: 0,
+    kcal: 0,
     serving: "?",
     unknown: true,
   };
